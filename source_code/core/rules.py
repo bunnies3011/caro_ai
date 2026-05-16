@@ -48,22 +48,44 @@ def is_game_over(board: Board) -> tuple[bool, str | None]:
 
 
 def get_adjacent_moves(board: Board, radius: int = 1) -> list[tuple[int, int]]:
+    """Return empty cells within `radius` of any placed piece, sorted by distance
+    to board center (closest first).
+
+    Falls back to radius=2 then all available moves if the local neighbourhood
+    is fully occupied — prevents agents from returning move=None mid-game.
+    """
     if not board.has_pieces():
         return [(board.rows // 2, board.cols // 2)]
 
-    moves: set[tuple[int, int]] = set()
-    for row in range(board.rows):
-        for col in range(board.cols):
-            if board.grid[row][col] == EMPTY:
-                continue
-            for d_row in range(-radius, radius + 1):
-                for d_col in range(-radius, radius + 1):
-                    if d_row == 0 and d_col == 0:
-                        continue
-                    next_row, next_col = row + d_row, col + d_col
-                    if is_valid_move(board, next_row, next_col):
-                        moves.add((next_row, next_col))
-
     center = (board.rows - 1) / 2, (board.cols - 1) / 2
-    return sorted(moves, key=lambda move: abs(move[0] - center[0]) + abs(move[1] - center[1]))
+
+    def _collect(r: int) -> list[tuple[int, int]]:
+        moves: set[tuple[int, int]] = set()
+        for row in range(board.rows):
+            for col in range(board.cols):
+                if board.grid[row][col] == EMPTY:
+                    continue
+                for d_row in range(-r, r + 1):
+                    for d_col in range(-r, r + 1):
+                        if d_row == 0 and d_col == 0:
+                            continue
+                        next_row, next_col = row + d_row, col + d_col
+                        if is_valid_move(board, next_row, next_col):
+                            moves.add((next_row, next_col))
+        return sorted(moves, key=lambda m: abs(m[0] - center[0]) + abs(m[1] - center[1]))
+
+    result = _collect(radius)
+    
+    if result:
+        return result
+
+    # Neighbourhood fully occupied — expand radius then fall back to all empty cells
+    result = _collect(radius + 1)
+    if result:
+        return result
+
+    return sorted(
+        board.available_moves(),
+        key=lambda m: abs(m[0] - center[0]) + abs(m[1] - center[1]),
+    )
 
