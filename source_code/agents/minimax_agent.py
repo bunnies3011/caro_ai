@@ -1,11 +1,34 @@
 from __future__ import annotations
 
 from source_code.agents.base_agent import BaseAgent
-from source_code.config.settings import EMPTY
+from source_code.config.settings import EMPTY, MAX_CANDIDATES
 from source_code.core.board import Board
-from source_code.core.rules import check_winner, get_adjacent_moves
+from source_code.core.rules import check_winner, get_adjacent_moves, get_critical_moves
 from source_code.evaluation.heuristic import evaluate
 from source_code.evaluation.patterns import WIN_SCORE
+
+
+def _candidates(board: Board, ai_piece: str, opp_piece: str) -> list[tuple[int, int]]:
+    """Build candidate move list.
+
+    Critical moves (immediate win/block, dangerous open-2→open-3) are always
+    included regardless of MAX_CANDIDATES. The remaining adjacent moves are
+    appended up to the MAX_CANDIDATES cap.
+    """
+    critical = get_critical_moves(board, ai_piece, opp_piece)
+    adjacent = get_adjacent_moves(board)
+
+    # Start with critical moves (always kept), then fill up to MAX_CANDIDATES
+    # with the closest-to-center adjacent moves not already in critical.
+    result = list(critical)
+    remaining_slots = (MAX_CANDIDATES - len(result)) if MAX_CANDIDATES else len(adjacent)
+    for move in adjacent:
+        if move not in critical:
+            if remaining_slots <= 0:
+                break
+            result.append(move)
+            remaining_slots -= 1
+    return result
 
 
 class MinimaxAgent(BaseAgent):
@@ -15,7 +38,7 @@ class MinimaxAgent(BaseAgent):
     def _search(self, board: Board, depth: int, **kwargs: object) -> tuple[int, tuple[int, int] | None]:
         best_score = -float("inf")
         best_move = None
-        moves = get_adjacent_moves(board)
+        moves = _candidates(board, self.piece, self.opponent)
 
         for move in moves:
             row, col = move
@@ -38,7 +61,7 @@ class MinimaxAgent(BaseAgent):
         if depth == 0:
             return evaluate(board, self.piece, self.opponent)
 
-        moves = get_adjacent_moves(board)
+        moves = _candidates(board, self.piece, self.opponent)
         if is_maximizing:
             best_score = -float("inf")
             for row, col in moves:

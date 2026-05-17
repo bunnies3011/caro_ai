@@ -5,6 +5,7 @@ from source_code.core.board import Board
 from source_code.core.rules import DIRECTIONS, check_winner
 from source_code.evaluation.patterns import (
     CENTER_BONUS,
+    DEFENSE_MULTIPLIER,
     FOUR,
     ONE_OPEN,
     THREE_BLOCKED,
@@ -22,7 +23,12 @@ def evaluate(board: Board, ai_piece: str, opp_piece: str) -> int:
     if winner == opp_piece:
         return -WIN_SCORE
 
-    return _score_piece(board, ai_piece) - _score_piece(board, opp_piece)
+    ai_score = _score_piece(board, ai_piece)
+    opp_score = _score_piece(board, opp_piece)
+    # Weight opponent threats heavier than own threats so the AI blocks
+    # before building its own attack. With WIN_LENGTH=4, an open-3 is
+    # nearly a forced win, so defensive priority is critical.
+    return ai_score - int(opp_score * DEFENSE_MULTIPLIER)
 
 
 def _score_piece(board: Board, piece: str) -> int:

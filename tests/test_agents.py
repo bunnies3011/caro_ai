@@ -158,6 +158,48 @@ class TestAgentTactics:
         # Block at (mid+1, mid) or (mid-3, mid)
         assert move in {(mid + 1, mid), (mid - 3, mid)}
 
+    def test_blocks_diagonal_threat_near_edge(self) -> None:
+        """Regression: AI must block a diagonal 3-in-a-row even when the
+        blocking cell is far from center (was being cut by MAX_CANDIDATES).
+        Requires depth=2 so the agent can see X winning on the next move."""
+        # Diagonal from (1,1) to (3,3) — blocking cell (4,4) or (0,0)
+        board = _board(
+            [
+                (1, 1, PLAYER_X),
+                (2, 2, PLAYER_X),
+                (3, 3, PLAYER_X),
+                (4, 5, PLAYER_O),
+                (5, 5, PLAYER_O),
+            ]
+        )
+        agent = AlphaBetaAgent(PLAYER_O, depth=2)
+        info = agent.get_move(board)
+        move = info["move"]
+        assert move is not None
+        # Must block at (4,4) or (0,0) to prevent X from winning
+        assert move in {(4, 4), (0, 0)}, f"Expected block at (4,4) or (0,0), got {move}"
+
+    def test_blocks_horizontal_threat_at_edge(self) -> None:
+        """Regression: AI must block a horizontal 3-in-a-row that has only ONE
+        open end (the other end is at the board edge — col 0 is the wall).
+        Requires depth=2 so the agent can see X winning on the next move."""
+        # X has (0,0)(0,1)(0,2) — left end is board edge (blocked), right end (0,3) is open
+        board = _board(
+            [
+                (0, 0, PLAYER_X),
+                (0, 1, PLAYER_X),
+                (0, 2, PLAYER_X),
+                (4, 4, PLAYER_O),
+                (5, 4, PLAYER_O),
+            ]
+        )
+        agent = AlphaBetaAgent(PLAYER_O, depth=2)
+        info = agent.get_move(board)
+        move = info["move"]
+        assert move is not None
+        # Must block at (0,3) — the only open end
+        assert move == (0, 3), f"Expected block at (0,3), got {move}"
+
 
 # ---------------------------------------------------------------------------
 # Registry
