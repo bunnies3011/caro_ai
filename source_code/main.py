@@ -9,11 +9,18 @@ from source_code.core.game import GameManager
 
 
 def build_parser() -> argparse.ArgumentParser:
+    available = AgentRegistry.available()
     parser = argparse.ArgumentParser(description="Caro 4-in-a-row with pluggable AI agents.")
     parser.add_argument("--console", action="store_true", help="Run a terminal human-vs-AI game.")
+    parser.add_argument("--auto-play", action="store_true", help="AI vs AI: two agents play a full game (or tournament with --num-games).")
+    parser.add_argument("--num-games", type=int, default=1, help="Number of games in auto-play tournament. Roles swap every 2 games.")
     parser.add_argument("--benchmark", action="store_true", help="Run benchmark states for Phase A agents.")
-    parser.add_argument("--agent", default="alphabeta", choices=AgentRegistry.available())
-    parser.add_argument("--depth", type=int, default=DEFAULT_DEPTH)
+    parser.add_argument("--agent", default="alphabeta", choices=available, help="Agent for human-vs-AI mode.")
+    parser.add_argument("--agent1", default="minimax", choices=available, help="Agent for X in auto-play mode.")
+    parser.add_argument("--agent2", default="alphabeta", choices=available, help="Agent for O in auto-play mode.")
+    parser.add_argument("--depth", type=int, default=DEFAULT_DEPTH, help="Search depth (applies to all agents).")
+    parser.add_argument("--depth1", type=int, default=None, help="Depth override for agent1 in auto-play.")
+    parser.add_argument("--depth2", type=int, default=None, help="Depth override for agent2 in auto-play.")
     parser.add_argument("--board-size", type=int, default=15)
     parser.add_argument("--csv", help="Export benchmark results to CSV.")
     parser.add_argument(
@@ -34,6 +41,11 @@ def main() -> None:
 
     if args.benchmark:
         run_benchmark(board_size=args.board_size, depths=list(range(1, args.depth + 1)), csv_path=args.csv)
+        return
+    if args.auto_play:
+        depth1 = args.depth1 if args.depth1 is not None else args.depth
+        depth2 = args.depth2 if args.depth2 is not None else args.depth
+        run_auto_play(args.agent1, args.agent2, depth1, depth2, args.board_size, num_games=args.num_games)
         return
     if args.console:
         run_console(args.agent, args.depth, args.board_size, ai_first=args.ai_first)
@@ -88,6 +100,130 @@ def run_console(agent_key: str, depth: int, board_size: int, ai_first: bool = Fa
         print(f"Winner: {game.winner} ({winner_label})")
     else:
         print("Draw.")
+
+
+def _play_one_game(
+    agent_x_key: str,
+    agent_o_key: str,
+    depth_x: int,
+    depth_o: int,
+    board_size: int,
+    verbose: bool = True,
+    game_num: int = 1,
+) -> dict[str, object]:
+    """Play one full game. Returns result dict with winner, states, time."""
+    game = GameManager(board_size, board_size)
+    agents = {
+        PLAYER_X: AgentRegistry.create(agent_x_key, PLAYER_X, depth_x),
+        PLAYER_O: AgentRegistry.create(agent_o_key, PLAYER_O, depth_o),
+    }
+    labels = {
+        PLAYER_X: f"{agents[PLAYER_X].display_name}(X,d={depth_x})",
+        PLAYER_O: f"{agents[PLAYER_O].display_name}(O,d={depth_o})",
+    }
+    totals: dict[str, dict[str, float]] = {
+        PLAYER_X: {"states": 0.0, "time": 0.0, "moves": 0.0},
+        PLAYER_O: {"states": 0.0, "time": 0.0, "moves": 0.0},
+    }
+
+    if verbose:
+        print(f"\nGame {game_num}: {labels[PLAYER_X]} vs {labels[PLAYER_O]}")
+        print("─" * 65)
+
+    move_num = 0
+    while not game.game_over:
+        piece = game.current_piece
+        agent = agents[piece]
+        info = agent.get_move(game.board)
+        move = info["move"]
+        if move is None:
+            break
+        game.make_move(move[0], move[1])
+        move_num += 1
+        totals[piece]["states"] += info["states_explored"]
+        totals[piece]["time"] += info["elapsed_time"]
+        totals[piece]["moves"] += 1
+        if verbose:
+            print(
+                f"  {move_num:3d} | {labels[piece]:22s} → {str(move):8s} "
+                f"score={info['score']:>10}  states={info['states_explored']:>5}  "
+                f"t={info['elapsed_time']:.3f}s"
+            )
+
+    if verbose:
+        print()
+        print(game.board)
+        print()
+        winner_label = labels.get(game.winner, "Draw") if game.winner else "Draw"
+        print(f"  Result: {winner_label}")
+
+    return {
+        "winner": game.winner,          # PLAYER_X, PLAYER_O, or None
+        "agent_x_key": agent_x_key,
+        "agent_o_key": agent_o_key,
+        "totals": totals,
+        "labels": labels,
+        "moves": move_num,
+    }
+
+
+def run_auto_play(
+    agent1_key: str,
+    agent2_key: str,
+    depth1: int,
+    depth2: int,
+    board_size: int,
+    num_games: int = 1,
+) -> None:
+    """Console AI vs AI. With num_games > 1, runs a tournament with role swapping."""
+    agent1_name = AgentRegistry.create(agent1_key, PLAYER_X, depth1).display_name
+    agent2_name = AgentRegistry.create(agent2_key, PLAYER_O, depth2).display_name
+
+    print(f"Auto-play: {agent1_name}(depth={depth1}) vs {agent2_name}(depth={depth2})")
+    print(f"Board: {board_size}x{board_size}  |  Win: 4-in-a-row  |  Games: {num_games}")
+
+    # Track wins per agent key (not per piece, since roles swap)
+    wins: dict[str, int] = {agent1_key: 0, agent2_key: 0, "draw": 0}
+    total_states: dict[str, float] = {agent1_key: 0.0, agent2_key: 0.0}
+    total_time: dict[str, float] = {agent1_key: 0.0, agent2_key: 0.0}
+
+    verbose = num_games <= 3  # only print move-by-move for small tournaments
+
+    for g in range(num_games):
+        # Swap roles every game: even games → agent1=X, odd games → agent1=O
+        if g % 2 == 0:
+            ax_key, ao_key, dx, do_ = agent1_key, agent2_key, depth1, depth2
+        else:
+            ax_key, ao_key, dx, do_ = agent2_key, agent1_key, depth2, depth1
+
+        result = _play_one_game(ax_key, ao_key, dx, do_, board_size, verbose=verbose, game_num=g + 1)
+
+        # Tally winner by agent key
+        winner_piece = result["winner"]
+        if winner_piece is None:
+            wins["draw"] += 1
+        elif winner_piece == PLAYER_X:
+            wins[ax_key] += 1
+            total_states[ax_key] += result["totals"][PLAYER_X]["states"]
+            total_time[ax_key] += result["totals"][PLAYER_X]["time"]
+        else:
+            wins[ao_key] += 1
+            total_states[ao_key] += result["totals"][PLAYER_O]["states"]
+            total_time[ao_key] += result["totals"][PLAYER_O]["time"]
+
+        if not verbose:
+            winner_label = result["labels"].get(winner_piece, "Draw") if winner_piece else "Draw"
+            print(f"  Game {g + 1:3d}: {winner_label}")
+
+    # Summary
+    print()
+    print("═" * 65)
+    print("TOURNAMENT SUMMARY")
+    print("═" * 65)
+    print(f"  {agent1_name:<20} wins: {wins[agent1_key]:>3}  |  avg states: {total_states[agent1_key] / max(wins[agent1_key], 1):>8,.0f}  |  avg time: {total_time[agent1_key] / max(wins[agent1_key], 1):.3f}s")
+    print(f"  {agent2_name:<20} wins: {wins[agent2_key]:>3}  |  avg states: {total_states[agent2_key] / max(wins[agent2_key], 1):>8,.0f}  |  avg time: {total_time[agent2_key] / max(wins[agent2_key], 1):.3f}s")
+    print(f"  {'Draws':<20}      {wins['draw']:>3}")
+    print("═" * 65)
 
 
 if __name__ == "__main__":

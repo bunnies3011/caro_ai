@@ -43,10 +43,22 @@ class Renderer:
         last_ai_info: dict[str, object] | None,
         ai_thinking: bool,
         ai_piece: str = "O",
+        ai_vs_ai: bool = False,
+        agent_key_x: str = "",
+        agent_key_o: str = "",
+        depth2: int = 3,
+        games_played: int = 0,
+        num_games: int = 1,
+        wins: dict[str, int] | None = None,
+        tournament_started: bool = False,
     ) -> None:
         self.screen.fill(self.colors["bg"])
         self._draw_board(game)
-        self._draw_sidebar(game, buttons, agent_key, depth, last_ai_info, ai_thinking, ai_piece)
+        self._draw_sidebar(
+            game, buttons, agent_key, depth, last_ai_info, ai_thinking,
+            ai_piece, ai_vs_ai, agent_key_x, agent_key_o, depth2,
+            games_played, num_games, wins, tournament_started,
+        )
 
     def board_cell_at(self, pos: tuple[int, int]) -> tuple[int, int] | None:
         x, y = pos
@@ -111,6 +123,14 @@ class Renderer:
         last_ai_info: dict[str, object] | None,
         ai_thinking: bool,
         ai_piece: str = "O",
+        ai_vs_ai: bool = False,
+        agent_key_x: str = "",
+        agent_key_o: str = "",
+        depth2: int = 3,
+        games_played: int = 0,
+        num_games: int = 1,
+        wins: dict[str, int] | None = None,
+        tournament_started: bool = False,
     ) -> None:
         pg = self.pg
         sidebar_rect = pg.Rect(self.sidebar_x, BOARD_MARGIN, SIDEBAR_WIDTH, self.board_px)
@@ -119,14 +139,52 @@ class Renderer:
         self._text("Caro AI", self.sidebar_x + 20, BOARD_MARGIN + 18, self.title_font)
         status = "AI thinking..." if ai_thinking else self._status_text(game)
         self._text(status, self.sidebar_x + 20, BOARD_MARGIN + 56, self.font)
-        human_piece = "O" if ai_piece == "X" else "X"
-        self._text(f"You: {human_piece}  |  AI: {ai_piece}", self.sidebar_x + 20, BOARD_MARGIN + 84, self.small_font, self.colors["muted"])
-        self._text(f"Agent: {agent_key}", self.sidebar_x + 20, BOARD_MARGIN + 106, self.font)
-        self._text(f"Depth: {depth}", self.sidebar_x + 20, BOARD_MARGIN + 134, self.font)
-        self._text(f"Moves: {len(game.move_history)}", self.sidebar_x + 20, BOARD_MARGIN + 162, self.font)
+
+        if ai_vs_ai:
+            ax = agent_key_x or agent_key
+            ao = agent_key_o or agent_key
+            # Show current round's actual assignment (may be swapped from config)
+            swapped = tournament_started and (games_played % 2 == 1)
+            swap_tag = " ↔" if swapped else ""
+            self._text(
+                f"X: {ax} (d={depth}){swap_tag}",
+                self.sidebar_x + 20, BOARD_MARGIN + 84, self.small_font, self.colors["muted"],
+            )
+            self._text(
+                f"O: {ao} (d={depth2}){swap_tag}",
+                self.sidebar_x + 20, BOARD_MARGIN + 102, self.small_font, self.colors["muted"],
+            )
+            if tournament_started:
+                self._text(
+                    f"Game {min(games_played + 1, num_games)} / {num_games}",
+                    self.sidebar_x + 20, BOARD_MARGIN + 122, self.font,
+                )
+            else:
+                self._text(
+                    f"Games: {num_games}  (press Start)",
+                    self.sidebar_x + 20, BOARD_MARGIN + 122, self.font, self.colors["muted"],
+                )
+            self._text(f"Moves: {len(game.move_history)}", self.sidebar_x + 20, BOARD_MARGIN + 148, self.font)
+            if wins and tournament_started:
+                w1 = wins.get(ax, 0)
+                w2 = wins.get(ao, 0)
+                draws = wins.get("draw", 0)
+                self._text(
+                    f"{ax}: {w1}W  {ao}: {w2}W  D:{draws}",
+                    self.sidebar_x + 20, BOARD_MARGIN + 172, self.small_font, self.colors["muted"],
+                )
+        else:
+            human_piece = "O" if ai_piece == "X" else "X"
+            self._text(
+                f"You: {human_piece}  |  AI: {ai_piece}",
+                self.sidebar_x + 20, BOARD_MARGIN + 84, self.small_font, self.colors["muted"],
+            )
+            self._text(f"Agent: {agent_key}", self.sidebar_x + 20, BOARD_MARGIN + 106, self.font)
+            self._text(f"Depth: {depth}", self.sidebar_x + 20, BOARD_MARGIN + 134, self.font)
+            self._text(f"Moves: {len(game.move_history)}", self.sidebar_x + 20, BOARD_MARGIN + 162, self.font)
 
         if last_ai_info:
-            y = BOARD_MARGIN + 190
+            y = BOARD_MARGIN + (198 if ai_vs_ai else 190)
             self._text("Last AI move", self.sidebar_x + 20, y, self.font)
             self._text(f"Move: {last_ai_info.get('move')}", self.sidebar_x + 20, y + 26, self.small_font)
             self._text(f"Score: {last_ai_info.get('score')}", self.sidebar_x + 20, y + 48, self.small_font)
