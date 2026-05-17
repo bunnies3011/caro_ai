@@ -57,3 +57,5 @@ htmlcov/
 
 # Jupyter Notebook
 .ipynb_checkpoints/
+
+todo.txt

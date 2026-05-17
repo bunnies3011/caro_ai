@@ -42,10 +42,11 @@ class Renderer:
         depth: int,
         last_ai_info: dict[str, object] | None,
         ai_thinking: bool,
+        ai_piece: str = "O",
     ) -> None:
         self.screen.fill(self.colors["bg"])
         self._draw_board(game)
-        self._draw_sidebar(game, buttons, agent_key, depth, last_ai_info, ai_thinking)
+        self._draw_sidebar(game, buttons, agent_key, depth, last_ai_info, ai_thinking, ai_piece)
 
     def board_cell_at(self, pos: tuple[int, int]) -> tuple[int, int] | None:
         x, y = pos
@@ -109,6 +110,7 @@ class Renderer:
         depth: int,
         last_ai_info: dict[str, object] | None,
         ai_thinking: bool,
+        ai_piece: str = "O",
     ) -> None:
         pg = self.pg
         sidebar_rect = pg.Rect(self.sidebar_x, BOARD_MARGIN, SIDEBAR_WIDTH, self.board_px)
@@ -117,9 +119,11 @@ class Renderer:
         self._text("Caro AI", self.sidebar_x + 20, BOARD_MARGIN + 18, self.title_font)
         status = "AI thinking..." if ai_thinking else self._status_text(game)
         self._text(status, self.sidebar_x + 20, BOARD_MARGIN + 56, self.font)
-        self._text(f"Agent: {agent_key}", self.sidebar_x + 20, BOARD_MARGIN + 92, self.font)
-        self._text(f"Depth: {depth}", self.sidebar_x + 20, BOARD_MARGIN + 120, self.font)
-        self._text(f"Moves: {len(game.move_history)}", self.sidebar_x + 20, BOARD_MARGIN + 148, self.font)
+        human_piece = "O" if ai_piece == "X" else "X"
+        self._text(f"You: {human_piece}  |  AI: {ai_piece}", self.sidebar_x + 20, BOARD_MARGIN + 84, self.small_font, self.colors["muted"])
+        self._text(f"Agent: {agent_key}", self.sidebar_x + 20, BOARD_MARGIN + 106, self.font)
+        self._text(f"Depth: {depth}", self.sidebar_x + 20, BOARD_MARGIN + 134, self.font)
+        self._text(f"Moves: {len(game.move_history)}", self.sidebar_x + 20, BOARD_MARGIN + 162, self.font)
 
         if last_ai_info:
             y = BOARD_MARGIN + 190
