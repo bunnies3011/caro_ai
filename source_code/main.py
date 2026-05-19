@@ -21,6 +21,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--depth", type=int, default=DEFAULT_DEPTH, help="Search depth (applies to all agents).")
     parser.add_argument("--depth1", type=int, default=None, help="Depth override for agent1 in auto-play.")
     parser.add_argument("--depth2", type=int, default=None, help="Depth override for agent2 in auto-play.")
+    parser.add_argument("--time-budget", type=float, default=None, help="Time budget in seconds for iterative deepening (0 = disabled).")
     parser.add_argument("--board-size", type=int, default=15)
     parser.add_argument("--csv", help="Export benchmark results to CSV.")
     parser.add_argument(
@@ -45,24 +46,24 @@ def main() -> None:
     if args.auto_play:
         depth1 = args.depth1 if args.depth1 is not None else args.depth
         depth2 = args.depth2 if args.depth2 is not None else args.depth
-        run_auto_play(args.agent1, args.agent2, depth1, depth2, args.board_size, num_games=args.num_games)
+        run_auto_play(args.agent1, args.agent2, depth1, depth2, args.board_size, num_games=args.num_games, time_budget=args.time_budget)
         return
     if args.console:
-        run_console(args.agent, args.depth, args.board_size, ai_first=args.ai_first)
+        run_console(args.agent, args.depth, args.board_size, ai_first=args.ai_first, time_budget=args.time_budget)
         return
 
     from source_code.ui.app import run_app
 
-    run_app(agent_key=args.agent, depth=args.depth, board_size=args.board_size, ai_first=args.ai_first)
+    run_app(agent_key=args.agent, depth=args.depth, board_size=args.board_size, ai_first=args.ai_first, time_budget=args.time_budget)
 
 
-def run_console(agent_key: str, depth: int, board_size: int, ai_first: bool = False) -> None:
+def run_console(agent_key: str, depth: int, board_size: int, ai_first: bool = False, time_budget: float | None = None) -> None:
     # Phương án B: quân đi trước luôn là X
     ai_piece = PLAYER_X if ai_first else PLAYER_O
     human_piece = PLAYER_O if ai_first else PLAYER_X
 
     game = GameManager(board_size, board_size)
-    ai = AgentRegistry.create(agent_key, ai_piece, depth)
+    ai = AgentRegistry.create(agent_key, ai_piece, depth, time_budget=time_budget)
 
     if ai_first:
         print(f"Caro console mode. AI goes first (X). You are O. Enter moves as: row col")
@@ -110,12 +111,13 @@ def _play_one_game(
     board_size: int,
     verbose: bool = True,
     game_num: int = 1,
+    time_budget: float | None = None,
 ) -> dict[str, object]:
     """Play one full game. Returns result dict with winner, states, time."""
     game = GameManager(board_size, board_size)
     agents = {
-        PLAYER_X: AgentRegistry.create(agent_x_key, PLAYER_X, depth_x),
-        PLAYER_O: AgentRegistry.create(agent_o_key, PLAYER_O, depth_o),
+        PLAYER_X: AgentRegistry.create(agent_x_key, PLAYER_X, depth_x, time_budget=time_budget),
+        PLAYER_O: AgentRegistry.create(agent_o_key, PLAYER_O, depth_o, time_budget=time_budget),
     }
     labels = {
         PLAYER_X: f"{agents[PLAYER_X].display_name}(X,d={depth_x})",
@@ -174,10 +176,11 @@ def run_auto_play(
     depth2: int,
     board_size: int,
     num_games: int = 1,
+    time_budget: float | None = None,
 ) -> None:
     """Console AI vs AI. With num_games > 1, runs a tournament with role swapping."""
-    agent1_name = AgentRegistry.create(agent1_key, PLAYER_X, depth1).display_name
-    agent2_name = AgentRegistry.create(agent2_key, PLAYER_O, depth2).display_name
+    agent1_name = AgentRegistry.create(agent1_key, PLAYER_X, depth1, time_budget=time_budget).display_name
+    agent2_name = AgentRegistry.create(agent2_key, PLAYER_O, depth2, time_budget=time_budget).display_name
 
     print(f"Auto-play: {agent1_name}(depth={depth1}) vs {agent2_name}(depth={depth2})")
     print(f"Board: {board_size}x{board_size}  |  Win: 4-in-a-row  |  Games: {num_games}")
@@ -196,7 +199,16 @@ def run_auto_play(
         else:
             ax_key, ao_key, dx, do_ = agent2_key, agent1_key, depth2, depth1
 
-        result = _play_one_game(ax_key, ao_key, dx, do_, board_size, verbose=verbose, game_num=g + 1)
+        result = _play_one_game(
+            ax_key,
+            ao_key,
+            dx,
+            do_,
+            board_size,
+            verbose=verbose,
+            game_num=g + 1,
+            time_budget=time_budget,
+        )
 
         # Tally winner by agent key
         winner_piece = result["winner"]
@@ -228,4 +240,3 @@ def run_auto_play(
 
 if __name__ == "__main__":
     main()
-

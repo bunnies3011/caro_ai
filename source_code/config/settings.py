@@ -30,6 +30,13 @@ ADJACENT_RADIUS = 1
 #   MAX_CANDIDATES=0  → no limit         (hangs at depth>=4 with radius=2)
 MAX_CANDIDATES = 12
 
+# TIME_BUDGET: time limit (in seconds) for iterative deepening search.
+# Used by advanced agents (e.g., AlphaBeta with iterative deepening).
+# The agent will search progressively deeper until time runs out.
+#   0 or None → no time limit, use fixed depth only
+#   5.0       → search for up to 5 seconds
+TIME_BUDGET = 5.0
+
 SCREEN_WIDTH = 960
 SCREEN_HEIGHT = 720
 CELL_SIZE = 42

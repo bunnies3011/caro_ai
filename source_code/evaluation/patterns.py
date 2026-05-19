@@ -4,7 +4,7 @@ FOUR = WIN_SCORE
 # With WIN_LENGTH=4, an open-3 is nearly a guaranteed win (opponent can only block
 # one end). Score it close to a win to force the AI to treat it as critical.
 THREE_OPEN = 100_000   # Was 10,000 — open-3 with 4-in-a-row ≈ forced win
-THREE_BLOCKED = 80_000  # Was 1,000 — with WIN_LENGTH=4, a blocked-3 is 1 move from win
+THREE_BLOCKED = 10_000  # Was 1,000 — with WIN_LENGTH=4, a blocked-3 is 1 move from win
                         # (opponent extends the open end → 4-in-a-row). Must be treated
                         # as near-critical, just below THREE_OPEN (100,000).
 TWO_OPEN = 200         # Was 100 — open-2 easily becomes open-3

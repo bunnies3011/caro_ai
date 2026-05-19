@@ -23,6 +23,7 @@ def run_app(
     depth: int = 3,
     board_size: int = 15,
     ai_first: bool = False,
+    time_budget: float | None = None,
 ) -> None:
     try:
         import pygame
@@ -36,7 +37,7 @@ def run_app(
     pygame.display.set_caption("Caro AI")
     clock = pygame.time.Clock()
 
-    app = CaroApp(pygame, screen, agent_key, depth, board_size, ai_first=ai_first)
+    app = CaroApp(pygame, screen, agent_key, depth, board_size, ai_first=ai_first, time_budget=time_budget)
     app.run(clock)
     pygame.quit()
 
@@ -50,6 +51,7 @@ class CaroApp:
         depth: int,
         board_size: int,
         ai_first: bool = False,
+        time_budget: float | None = None,
     ) -> None:
         self.pg = pygame_module
         self.screen = screen
@@ -60,6 +62,7 @@ class CaroApp:
         self.agent_key = agent_key
         self.depth = depth
         self.ai_first = ai_first
+        self.time_budget = time_budget
 
         # AI vs AI settings — default to different agents
         self.agent_key_x = "minimax"
@@ -237,7 +240,7 @@ class CaroApp:
 
         board_snapshot = self.game.board.copy()
         move_count = len(self.game.move_history)
-        agent = AgentRegistry.create(agent_key, current, depth)
+        agent = AgentRegistry.create(agent_key, current, depth, time_budget=self.time_budget)
         self.ai_move_count = move_count
         self.ai_thread = Thread(target=self._run_ai, args=(agent, board_snapshot), daemon=True)
         self.ai_thread.start()
