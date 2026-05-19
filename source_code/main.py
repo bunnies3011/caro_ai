@@ -12,6 +12,7 @@ def build_parser() -> argparse.ArgumentParser:
     available = AgentRegistry.available()
     parser = argparse.ArgumentParser(description="Caro 4-in-a-row with pluggable AI agents.")
     parser.add_argument("--console", action="store_true", help="Run a terminal human-vs-AI game.")
+    parser.add_argument("--human-vs-human", action="store_true", help="Run a human-vs-human game.")
     parser.add_argument("--auto-play", action="store_true", help="AI vs AI: two agents play a full game (or tournament with --num-games).")
     parser.add_argument("--num-games", type=int, default=1, help="Number of games in auto-play tournament. Roles swap every 2 games.")
     parser.add_argument("--benchmark", action="store_true", help="Run benchmark states for Phase A agents.")
@@ -49,12 +50,22 @@ def main() -> None:
         run_auto_play(args.agent1, args.agent2, depth1, depth2, args.board_size, num_games=args.num_games, time_budget=args.time_budget)
         return
     if args.console:
+        if args.human_vs_human:
+            run_human_console(args.board_size)
+            return
         run_console(args.agent, args.depth, args.board_size, ai_first=args.ai_first, time_budget=args.time_budget)
         return
 
     from source_code.ui.app import run_app
 
-    run_app(agent_key=args.agent, depth=args.depth, board_size=args.board_size, ai_first=args.ai_first, time_budget=args.time_budget)
+    run_app(
+        agent_key=args.agent,
+        depth=args.depth,
+        board_size=args.board_size,
+        ai_first=args.ai_first,
+        time_budget=args.time_budget,
+        human_vs_human=args.human_vs_human,
+    )
 
 
 def run_console(agent_key: str, depth: int, board_size: int, ai_first: bool = False, time_budget: float | None = None) -> None:
@@ -99,6 +110,31 @@ def run_console(agent_key: str, depth: int, board_size: int, ai_first: bool = Fa
     if game.winner:
         winner_label = "AI" if game.winner == ai_piece else "You"
         print(f"Winner: {game.winner} ({winner_label})")
+    else:
+        print("Draw.")
+
+
+def run_human_console(board_size: int) -> None:
+    game = GameManager(board_size, board_size)
+    print("Caro console mode. Human vs Human. X goes first. Enter moves as: row col")
+
+    while not game.game_over:
+        print()
+        print(game.board)
+        raw = input(f"{game.current_piece} move> ").strip()
+        try:
+            row_text, col_text = raw.split()
+            row, col = int(row_text), int(col_text)
+        except ValueError:
+            print("Invalid input. Use: row col")
+            continue
+        if not game.make_move(row, col):
+            print("Invalid move.")
+
+    print()
+    print(game.board)
+    if game.winner:
+        print(f"Winner: {game.winner}")
     else:
         print("Draw.")
 

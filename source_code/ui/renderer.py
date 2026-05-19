@@ -51,6 +51,7 @@ class Renderer:
         num_games: int = 1,
         wins: dict[str, int] | None = None,
         tournament_started: bool = False,
+        human_vs_human: bool = False,
     ) -> None:
         self.screen.fill(self.colors["bg"])
         self._draw_board(game)
@@ -58,6 +59,7 @@ class Renderer:
             game, buttons, agent_key, depth, last_ai_info, ai_thinking,
             ai_piece, ai_vs_ai, agent_key_x, agent_key_o, depth2,
             games_played, num_games, wins, tournament_started,
+            human_vs_human,
         )
 
     def board_cell_at(self, pos: tuple[int, int]) -> tuple[int, int] | None:
@@ -131,6 +133,7 @@ class Renderer:
         num_games: int = 1,
         wins: dict[str, int] | None = None,
         tournament_started: bool = False,
+        human_vs_human: bool = False,
     ) -> None:
         pg = self.pg
         sidebar_rect = pg.Rect(self.sidebar_x, BOARD_MARGIN, SIDEBAR_WIDTH, self.board_px)
@@ -173,6 +176,13 @@ class Renderer:
                     f"{ax}: {w1}W  {ao}: {w2}W  D:{draws}",
                     self.sidebar_x + 20, BOARD_MARGIN + 172, self.small_font, self.colors["muted"],
                 )
+        elif human_vs_human:
+            self._text(
+                "X: Human  |  O: Human",
+                self.sidebar_x + 20, BOARD_MARGIN + 84, self.small_font, self.colors["muted"],
+            )
+            self._text(f"Turn: {game.current_piece}", self.sidebar_x + 20, BOARD_MARGIN + 112, self.font)
+            self._text(f"Moves: {len(game.move_history)}", self.sidebar_x + 20, BOARD_MARGIN + 140, self.font)
         else:
             human_piece = "O" if ai_piece == "X" else "X"
             self._text(
@@ -212,4 +222,3 @@ class Renderer:
     def _text(self, text: str, x: int, y: int, font: Any, color: tuple[int, int, int] | None = None) -> None:
         surface = font.render(text, True, color or self.colors["text"])
         self.screen.blit(surface, (x, y))
-

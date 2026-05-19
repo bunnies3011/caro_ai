@@ -24,6 +24,7 @@ def run_app(
     board_size: int = 15,
     ai_first: bool = False,
     time_budget: float | None = None,
+    human_vs_human: bool = False,
 ) -> None:
     try:
         import pygame
@@ -37,7 +38,16 @@ def run_app(
     pygame.display.set_caption("Caro AI")
     clock = pygame.time.Clock()
 
-    app = CaroApp(pygame, screen, agent_key, depth, board_size, ai_first=ai_first, time_budget=time_budget)
+    app = CaroApp(
+        pygame,
+        screen,
+        agent_key,
+        depth,
+        board_size,
+        ai_first=ai_first,
+        time_budget=time_budget,
+        human_vs_human=human_vs_human,
+    )
     app.run(clock)
     pygame.quit()
 
@@ -52,6 +62,7 @@ class CaroApp:
         board_size: int,
         ai_first: bool = False,
         time_budget: float | None = None,
+        human_vs_human: bool = False,
     ) -> None:
         self.pg = pygame_module
         self.screen = screen
@@ -70,6 +81,7 @@ class CaroApp:
         self.depth2 = depth
 
         # Mode flags
+        self.human_vs_human = human_vs_human
         self.ai_vs_ai = False
         self.tournament_started = False   # True only after user clicks "Start Tournament"
 
@@ -147,6 +159,7 @@ class CaroApp:
                 self.num_games,
                 self.wins,
                 self.tournament_started,
+                self.human_vs_human,
             )
             self.pg.display.flip()
             clock.tick(FPS)
@@ -169,7 +182,7 @@ class CaroApp:
             return
         if self.game.game_over:
             return
-        if self.game.current_piece != self.human_piece:
+        if not self.human_vs_human and self.game.current_piece != self.human_piece:
             return
         cell = self.renderer.board_cell_at(pos)
         if cell is None:
@@ -223,6 +236,8 @@ class CaroApp:
         if self.game.game_over:
             return
         if self.ai_thread is not None:
+            return
+        if self.human_vs_human:
             return
 
         current = self.game.current_piece
@@ -280,9 +295,14 @@ class CaroApp:
         busy = self.ai_thread is not None
         tournament_done = self.ai_vs_ai and self.games_played >= self.num_games
 
-        mode_label = "Mode: AI vs AI ✓" if self.ai_vs_ai else "Mode: Human vs AI ✓"
+        if self.ai_vs_ai:
+            mode_label = "Mode: AI vs AI ✓"
+        elif self.human_vs_human:
+            mode_label = "Mode: Human vs Human ✓"
+        else:
+            mode_label = "Mode: Human vs AI ✓"
         buttons: list[Button] = [
-            Button(rect(x, y, w, h), mode_label, self._toggle_ai_vs_ai, not busy),
+            Button(rect(x, y, w, h), mode_label, self._cycle_mode, not busy),
         ]
 
         if self.ai_vs_ai:
@@ -300,6 +320,12 @@ class CaroApp:
                        "New Tournament" if self.tournament_started else "▶ Start Tournament",
                        self._start_or_reset_tournament, not busy),
                 Button(rect(x, y + 6 * (h + gap), w, h), "Exit", self._exit, True),
+            ]
+        elif self.human_vs_human:
+            buttons += [
+                Button(rect(x, y + (h + gap), w, h), "New Game", self._new_game, not busy),
+                Button(rect(x, y + 2 * (h + gap), w, h), "Undo", self._undo, not busy and bool(self.game.move_history)),
+                Button(rect(x, y + 3 * (h + gap), w, h), "Exit", self._exit, True),
             ]
         else:
             first_label = "AI First ✓" if self.ai_first else "Human First ✓"
@@ -319,8 +345,16 @@ class CaroApp:
     # Button actions
     # ------------------------------------------------------------------
 
-    def _toggle_ai_vs_ai(self) -> None:
-        self.ai_vs_ai = not self.ai_vs_ai
+    def _cycle_mode(self) -> None:
+        if self.ai_vs_ai:
+            self.ai_vs_ai = False
+            self.human_vs_human = False
+        elif self.human_vs_human:
+            self.ai_vs_ai = True
+            self.human_vs_human = False
+        else:
+            self.ai_vs_ai = False
+            self.human_vs_human = True
         self.tournament_started = False
         self.games_played = 0
         self.wins = {}
@@ -328,6 +362,9 @@ class CaroApp:
         self.game.reset()
         self.last_ai_info = None
         self._rebuild_buttons()
+
+    def _toggle_ai_vs_ai(self) -> None:
+        self._cycle_mode()
 
     def _toggle_ai_first(self) -> None:
         self.ai_first = not self.ai_first
@@ -381,7 +418,9 @@ class CaroApp:
         self._rebuild_buttons()
 
     def _undo(self) -> None:
-        if self.game.current_piece == self.human_piece and len(self.game.move_history) >= 2:
+        if self.human_vs_human:
+            self.game.undo()
+        elif self.game.current_piece == self.human_piece and len(self.game.move_history) >= 2:
             self.game.undo()
             self.game.undo()
         else:
