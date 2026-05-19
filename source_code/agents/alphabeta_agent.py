@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import time
 
+from source_code.agents.candidate_policy import candidate_moves
 from source_code.agents.base_agent import BaseAgent
-from source_code.config.settings import EMPTY, MAX_CANDIDATES, TIME_BUDGET
+from source_code.config.settings import EMPTY, TIME_BUDGET
 from source_code.core.board import Board
-from source_code.core.rules import check_winner, get_adjacent_moves, get_critical_moves
+from source_code.core.rules import check_winner
 from source_code.evaluation.heuristic import evaluate
 from source_code.evaluation.patterns import WIN_SCORE
 from source_code.evaluation.transposition import (
@@ -17,32 +18,11 @@ from source_code.evaluation.transposition import (
 )
 
 
-def _candidates(board: Board, ai_piece: str, opp_piece: str) -> list[tuple[int, int]]:
-    """Build candidate move list.
-
-    Critical moves (immediate win/block, dangerous open-2→open-3) are always
-    included regardless of MAX_CANDIDATES. The remaining adjacent moves are
-    appended up to the MAX_CANDIDATES cap.
-    """
-    critical = get_critical_moves(board, ai_piece, opp_piece)
-    adjacent = get_adjacent_moves(board)
-
-    result = list(critical)
-    remaining_slots = (MAX_CANDIDATES - len(result)) if MAX_CANDIDATES else len(adjacent)
-    for move in adjacent:
-        if move not in critical:
-            if remaining_slots <= 0:
-                break
-            result.append(move)
-            remaining_slots -= 1
-    return result
-
-
 class AlphaBetaAgent(BaseAgent):
     name = "alphabeta"
     display_name = "Alpha-Beta"
 
-    def __init__(self, piece: str, depth: int = 3, time_budget: float | None = None, **kwargs: object) -> None:
+    def __init__(self, piece: str, depth: int | None = 3, time_budget: float | None = None, **kwargs: object) -> None:
         """Initialize AlphaBeta agent with transposition table and iterative deepening.
 
         Args:
@@ -52,7 +32,8 @@ class AlphaBetaAgent(BaseAgent):
             **kwargs: Additional arguments
         """
         super().__init__(piece, depth, **kwargs)
-        self.time_budget = time_budget if time_budget is not None else TIME_BUDGET
+        configured_budget = self.difficulty_config.time_limit if self.difficulty_config else TIME_BUDGET
+        self.time_budget = time_budget if time_budget is not None else configured_budget
         self.tt = TranspositionTable(size_mb=64)
         self.zobrist = ZobristHash()
         self.search_start_time = 0.0
@@ -66,7 +47,8 @@ class AlphaBetaAgent(BaseAgent):
         """
         self.search_start_time = time.perf_counter()
         self.time_cutoff = False
-        self.tt.clear()  # Clear TT for each new search
+        if self.use_tt:
+            self.tt.clear()  # Clear TT for each new search
 
         # If no time budget, do fixed-depth search
         if self.time_budget <= 0:
@@ -98,7 +80,7 @@ class AlphaBetaAgent(BaseAgent):
         if best_move is None:
             # Extremely small time budgets can expire before depth 1 starts.
             # Still return a legal move so callers do not stall mid-game.
-            fallback_moves = _candidates(board, self.piece, self.opponent)
+            fallback_moves = self._ordered_moves(board)
             fallback_move = fallback_moves[0] if fallback_moves else None
             return evaluate(board, self.piece, self.opponent), fallback_move
 
@@ -115,7 +97,7 @@ class AlphaBetaAgent(BaseAgent):
         zobrist_hash = self.zobrist.hash_board(board)
 
         # Try TT move first for better move ordering
-        tt_move = self.tt.get_best_move(zobrist_hash)
+        tt_move = self.tt.get_best_move(zobrist_hash) if self.use_tt and self.move_ordering else None
         moves = self._ordered_moves(board, tt_move)
 
         for move in moves:
@@ -137,12 +119,12 @@ class AlphaBetaAgent(BaseAgent):
             alpha = max(alpha, best_score)
 
         if best_move is None:
-            fallback_moves = _candidates(board, self.piece, self.opponent)
+            fallback_moves = self._ordered_moves(board)
             fallback_move = fallback_moves[0] if fallback_moves else None
             return evaluate(board, self.piece, self.opponent), fallback_move
 
-        # Store in TT
-        self.tt.store(zobrist_hash, depth, int(best_score), EXACT, best_move)
+        if self.use_tt:
+            self.tt.store(zobrist_hash, depth, int(best_score), EXACT, best_move)
 
         return int(best_score), best_move
 
@@ -164,9 +146,10 @@ class AlphaBetaAgent(BaseAgent):
             return 0  # Return neutral score on timeout
 
         # Check TT
-        tt_result = self.tt.probe(zobrist_hash, depth, alpha, beta)
-        if tt_result is not None:
-            return tt_result[0]
+        if self.use_tt:
+            tt_result = self.tt.probe(zobrist_hash, depth, alpha, beta)
+            if tt_result is not None:
+                return tt_result[0]
 
         # Terminal check
         terminal = self._terminal_score(board, depth)
@@ -175,11 +158,12 @@ class AlphaBetaAgent(BaseAgent):
 
         if depth == 0:
             score = evaluate(board, self.piece, self.opponent)
-            self.tt.store(zobrist_hash, depth, score, EXACT)
+            if self.use_tt:
+                self.tt.store(zobrist_hash, depth, score, EXACT)
             return score
 
         # Get move ordering hint from TT
-        tt_move = self.tt.get_best_move(zobrist_hash)
+        tt_move = self.tt.get_best_move(zobrist_hash) if self.use_tt and self.move_ordering else None
         moves = self._ordered_moves(board, tt_move)
 
         if is_maximizing:
@@ -210,7 +194,8 @@ class AlphaBetaAgent(BaseAgent):
                 flag = LOWER_BOUND
             else:
                 flag = EXACT
-            self.tt.store(zobrist_hash, depth, int(value), flag, best_move)
+            if self.use_tt:
+                self.tt.store(zobrist_hash, depth, int(value), flag, best_move)
 
             return int(value)
 
@@ -243,7 +228,8 @@ class AlphaBetaAgent(BaseAgent):
             flag = LOWER_BOUND
         else:
             flag = EXACT
-        self.tt.store(zobrist_hash, depth, int(value), flag, best_move)
+        if self.use_tt:
+            self.tt.store(zobrist_hash, depth, int(value), flag, best_move)
 
         return int(value)
 
@@ -253,10 +239,16 @@ class AlphaBetaAgent(BaseAgent):
         Cheap move ordering: prefer moves closer to the board center.
         No evaluate() calls here — keeps states_explored count fair vs Minimax.
         """
-        candidates = _candidates(board, self.piece, self.opponent)
+        candidates = candidate_moves(
+            board,
+            self.piece,
+            self.opponent,
+            max_candidates=self.candidate_limit(board),
+            move_ordering=self.move_ordering,
+        )
 
         # If TT suggests a move, try it first
-        if tt_move and tt_move in candidates:
+        if self.move_ordering and tt_move and tt_move in candidates:
             # Move TT suggestion to front
             candidates.remove(tt_move)
             return [tt_move] + candidates

@@ -4,7 +4,8 @@ import argparse
 
 from source_code.agents.registry import AgentRegistry
 from source_code.benchmark.runner import run_benchmark
-from source_code.config.settings import DEFAULT_DEPTH, MIN_BOARD_SIZE, PLAYER_O, PLAYER_X
+from source_code.config.difficulty import DEFAULT_DIFFICULTY, difficulty_choices, get_difficulty
+from source_code.config.settings import MIN_BOARD_SIZE, PLAYER_O, PLAYER_X
 from source_code.core.game import GameManager
 
 
@@ -19,7 +20,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--agent", default="alphabeta", choices=available, help="Agent for human-vs-AI mode.")
     parser.add_argument("--agent1", default="minimax", choices=available, help="Agent for X in auto-play mode.")
     parser.add_argument("--agent2", default="alphabeta", choices=available, help="Agent for O in auto-play mode.")
-    parser.add_argument("--depth", type=int, default=DEFAULT_DEPTH, help="Search depth (applies to all agents).")
+    parser.add_argument("--difficulty", default=DEFAULT_DIFFICULTY, choices=difficulty_choices(), help="AI difficulty preset.")
+    parser.add_argument("--depth", type=int, default=None, help="Search depth override.")
     parser.add_argument("--depth1", type=int, default=None, help="Depth override for agent1 in auto-play.")
     parser.add_argument("--depth2", type=int, default=None, help="Depth override for agent2 in auto-play.")
     parser.add_argument("--time-budget", type=float, default=None, help="Time budget in seconds for iterative deepening (0 = disabled).")
@@ -38,48 +40,83 @@ def main() -> None:
     args = build_parser().parse_args()
     if args.board_size < MIN_BOARD_SIZE:
         raise SystemExit(f"--board-size must be at least {MIN_BOARD_SIZE}")
-    if args.depth < 1:
+    if args.depth is not None and args.depth < 1:
         raise SystemExit("--depth must be at least 1")
 
+    difficulty = get_difficulty(args.difficulty)
+    depth = args.depth if args.depth is not None else difficulty.max_depth
+
     if args.benchmark:
-        run_benchmark(board_size=args.board_size, depths=list(range(1, args.depth + 1)), csv_path=args.csv)
+        run_benchmark(
+            board_size=args.board_size,
+            depths=list(range(1, depth + 1)),
+            csv_path=args.csv,
+            difficulty=difficulty.name,
+            time_budget=args.time_budget,
+        )
         return
     if args.auto_play:
-        depth1 = args.depth1 if args.depth1 is not None else args.depth
-        depth2 = args.depth2 if args.depth2 is not None else args.depth
-        run_auto_play(args.agent1, args.agent2, depth1, depth2, args.board_size, num_games=args.num_games, time_budget=args.time_budget)
+        depth1 = args.depth1 if args.depth1 is not None else depth
+        depth2 = args.depth2 if args.depth2 is not None else depth
+        run_auto_play(
+            args.agent1,
+            args.agent2,
+            depth1,
+            depth2,
+            args.board_size,
+            num_games=args.num_games,
+            time_budget=args.time_budget,
+            difficulty=difficulty.name,
+        )
         return
     if args.console:
         if args.human_vs_human:
             run_human_console(args.board_size)
             return
-        run_console(args.agent, args.depth, args.board_size, ai_first=args.ai_first, time_budget=args.time_budget)
+        run_console(
+            args.agent,
+            depth,
+            args.board_size,
+            ai_first=args.ai_first,
+            time_budget=args.time_budget,
+            difficulty=difficulty.name,
+        )
         return
 
     from source_code.ui.app import run_app
 
     run_app(
         agent_key=args.agent,
-        depth=args.depth,
+        depth=depth,
         board_size=args.board_size,
         ai_first=args.ai_first,
         time_budget=args.time_budget,
         human_vs_human=args.human_vs_human,
+        difficulty=difficulty.name,
     )
 
 
-def run_console(agent_key: str, depth: int, board_size: int, ai_first: bool = False, time_budget: float | None = None) -> None:
+def run_console(
+    agent_key: str,
+    depth: int,
+    board_size: int,
+    ai_first: bool = False,
+    time_budget: float | None = None,
+    difficulty: str | None = None,
+) -> None:
     # Phương án B: quân đi trước luôn là X
     ai_piece = PLAYER_X if ai_first else PLAYER_O
     human_piece = PLAYER_O if ai_first else PLAYER_X
 
     game = GameManager(board_size, board_size)
-    ai = AgentRegistry.create(agent_key, ai_piece, depth, time_budget=time_budget)
+    ai = AgentRegistry.create(agent_key, ai_piece, depth, time_budget=time_budget, difficulty=difficulty)
 
     if ai_first:
         print(f"Caro console mode. AI goes first (X). You are O. Enter moves as: row col")
     else:
         print(f"Caro console mode. You are X. Enter moves as: row col")
+    if difficulty:
+        print(f"Difficulty: {get_difficulty(difficulty).label}")
 
     while not game.game_over:
         print()
@@ -148,12 +185,13 @@ def _play_one_game(
     verbose: bool = True,
     game_num: int = 1,
     time_budget: float | None = None,
+    difficulty: str | None = None,
 ) -> dict[str, object]:
     """Play one full game. Returns result dict with winner, states, time."""
     game = GameManager(board_size, board_size)
     agents = {
-        PLAYER_X: AgentRegistry.create(agent_x_key, PLAYER_X, depth_x, time_budget=time_budget),
-        PLAYER_O: AgentRegistry.create(agent_o_key, PLAYER_O, depth_o, time_budget=time_budget),
+        PLAYER_X: AgentRegistry.create(agent_x_key, PLAYER_X, depth_x, time_budget=time_budget, difficulty=difficulty),
+        PLAYER_O: AgentRegistry.create(agent_o_key, PLAYER_O, depth_o, time_budget=time_budget, difficulty=difficulty),
     }
     labels = {
         PLAYER_X: f"{agents[PLAYER_X].display_name}(X,d={depth_x})",
@@ -213,12 +251,15 @@ def run_auto_play(
     board_size: int,
     num_games: int = 1,
     time_budget: float | None = None,
+    difficulty: str | None = None,
 ) -> None:
     """Console AI vs AI. With num_games > 1, runs a tournament with role swapping."""
-    agent1_name = AgentRegistry.create(agent1_key, PLAYER_X, depth1, time_budget=time_budget).display_name
-    agent2_name = AgentRegistry.create(agent2_key, PLAYER_O, depth2, time_budget=time_budget).display_name
+    agent1_name = AgentRegistry.create(agent1_key, PLAYER_X, depth1, time_budget=time_budget, difficulty=difficulty).display_name
+    agent2_name = AgentRegistry.create(agent2_key, PLAYER_O, depth2, time_budget=time_budget, difficulty=difficulty).display_name
 
     print(f"Auto-play: {agent1_name}(depth={depth1}) vs {agent2_name}(depth={depth2})")
+    if difficulty:
+        print(f"Difficulty: {get_difficulty(difficulty).label}")
     print(f"Board: {board_size}x{board_size}  |  Win: 4-in-a-row  |  Games: {num_games}")
 
     # Track wins per agent key (not per piece, since roles swap)
@@ -244,6 +285,7 @@ def run_auto_play(
             verbose=verbose,
             game_num=g + 1,
             time_budget=time_budget,
+            difficulty=difficulty,
         )
 
         # Tally winner by agent key

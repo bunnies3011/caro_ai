@@ -5,6 +5,7 @@ from threading import Thread
 from typing import Any
 
 from source_code.agents.registry import AgentRegistry
+from source_code.config.difficulty import DEFAULT_DIFFICULTY, get_difficulty, next_difficulty
 from source_code.config.settings import (
     BOARD_MARGIN,
     CELL_SIZE,
@@ -25,6 +26,7 @@ def run_app(
     ai_first: bool = False,
     time_budget: float | None = None,
     human_vs_human: bool = False,
+    difficulty: str = DEFAULT_DIFFICULTY,
 ) -> None:
     try:
         import pygame
@@ -47,6 +49,7 @@ def run_app(
         ai_first=ai_first,
         time_budget=time_budget,
         human_vs_human=human_vs_human,
+        difficulty=difficulty,
     )
     app.run(clock)
     pygame.quit()
@@ -63,6 +66,7 @@ class CaroApp:
         ai_first: bool = False,
         time_budget: float | None = None,
         human_vs_human: bool = False,
+        difficulty: str = DEFAULT_DIFFICULTY,
     ) -> None:
         self.pg = pygame_module
         self.screen = screen
@@ -74,6 +78,7 @@ class CaroApp:
         self.depth = depth
         self.ai_first = ai_first
         self.time_budget = time_budget
+        self.difficulty = get_difficulty(difficulty).name
 
         # AI vs AI settings — default to different agents
         self.agent_key_x = "minimax"
@@ -160,6 +165,7 @@ class CaroApp:
                 self.wins,
                 self.tournament_started,
                 self.human_vs_human,
+                get_difficulty(self.difficulty).label,
             )
             self.pg.display.flip()
             clock.tick(FPS)
@@ -255,7 +261,13 @@ class CaroApp:
 
         board_snapshot = self.game.board.copy()
         move_count = len(self.game.move_history)
-        agent = AgentRegistry.create(agent_key, current, depth, time_budget=self.time_budget)
+        agent = AgentRegistry.create(
+            agent_key,
+            current,
+            depth,
+            time_budget=self.time_budget,
+            difficulty=self.difficulty,
+        )
         self.ai_move_count = move_count
         self.ai_thread = Thread(target=self._run_ai, args=(agent, board_snapshot), daemon=True)
         self.ai_thread.start()
@@ -293,7 +305,6 @@ class CaroApp:
         h = 32
         gap = 5
         busy = self.ai_thread is not None
-        tournament_done = self.ai_vs_ai and self.games_played >= self.num_games
 
         if self.ai_vs_ai:
             mode_label = "Mode: AI vs AI ✓"
@@ -312,8 +323,7 @@ class CaroApp:
                        f"X: {self.agent_key_x}", self._cycle_agent_x, not busy and not self.tournament_started),
                 Button(rect(x, y + 2 * (h + gap), w, h),
                        f"O: {self.agent_key_o}", self._cycle_agent_o, not busy and not self.tournament_started),
-                Button(rect(x, y + 3 * (h + gap), w // 2 - 5, h), "- Depth", self._decrease_depth, not busy and not self.tournament_started),
-                Button(rect(x + w // 2 + 5, y + 3 * (h + gap), w // 2 - 5, h), "+ Depth", self._increase_depth, not busy and not self.tournament_started),
+                Button(rect(x, y + 3 * (h + gap), w, h), self._difficulty_label(), self._cycle_difficulty, not busy and not self.tournament_started),
                 Button(rect(x, y + 4 * (h + gap), w // 2 - 5, h), "- Games", self._decrease_games, not busy and not self.tournament_started),
                 Button(rect(x + w // 2 + 5, y + 4 * (h + gap), w // 2 - 5, h), "+ Games", self._increase_games, not busy and not self.tournament_started),
                 Button(rect(x, y + 5 * (h + gap), w, h),
@@ -332,8 +342,7 @@ class CaroApp:
             buttons += [
                 Button(rect(x, y + (h + gap), w, h), first_label, self._toggle_ai_first, not busy),
                 Button(rect(x, y + 2 * (h + gap), w, h), "Agent", self._cycle_agent, not busy),
-                Button(rect(x, y + 3 * (h + gap), w // 2 - 5, h), "- Depth", self._decrease_depth, not busy),
-                Button(rect(x + w // 2 + 5, y + 3 * (h + gap), w // 2 - 5, h), "+ Depth", self._increase_depth, not busy),
+                Button(rect(x, y + 3 * (h + gap), w, h), self._difficulty_label(), self._cycle_difficulty, not busy),
                 Button(rect(x, y + 4 * (h + gap), w, h), "New Game", self._new_game, not busy),
                 Button(rect(x, y + 5 * (h + gap), w, h), "Undo", self._undo, not busy and bool(self.game.move_history)),
                 Button(rect(x, y + 6 * (h + gap), w, h), "Exit", self._exit, True),
@@ -363,9 +372,6 @@ class CaroApp:
         self.last_ai_info = None
         self._rebuild_buttons()
 
-    def _toggle_ai_vs_ai(self) -> None:
-        self._cycle_mode()
-
     def _toggle_ai_first(self) -> None:
         self.ai_first = not self.ai_first
         self._new_game()
@@ -386,12 +392,16 @@ class CaroApp:
         self.agent_key_o = self.agent_keys[(idx + 1) % len(self.agent_keys)]
         self._rebuild_buttons()
 
-    def _increase_depth(self) -> None:
-        self.depth += 1
-        self._rebuild_buttons()
+    def _difficulty_label(self) -> str:
+        config = get_difficulty(self.difficulty)
+        return f"Difficulty: {config.label}"
 
-    def _decrease_depth(self) -> None:
-        self.depth = max(1, self.depth - 1)
+    def _cycle_difficulty(self) -> None:
+        config = next_difficulty(self.difficulty)
+        self.difficulty = config.name
+        self.depth = config.max_depth
+        self.depth2 = config.max_depth
+        self.last_ai_info = None
         self._rebuild_buttons()
 
     def _increase_games(self) -> None:

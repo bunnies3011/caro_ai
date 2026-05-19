@@ -52,6 +52,7 @@ class Renderer:
         wins: dict[str, int] | None = None,
         tournament_started: bool = False,
         human_vs_human: bool = False,
+        difficulty_label: str = "Normal",
     ) -> None:
         self.screen.fill(self.colors["bg"])
         self._draw_board(game)
@@ -60,6 +61,7 @@ class Renderer:
             ai_piece, ai_vs_ai, agent_key_x, agent_key_o, depth2,
             games_played, num_games, wins, tournament_started,
             human_vs_human,
+            difficulty_label,
         )
 
     def board_cell_at(self, pos: tuple[int, int]) -> tuple[int, int] | None:
@@ -134,6 +136,7 @@ class Renderer:
         wins: dict[str, int] | None = None,
         tournament_started: bool = False,
         human_vs_human: bool = False,
+        difficulty_label: str = "Normal",
     ) -> None:
         pg = self.pg
         sidebar_rect = pg.Rect(self.sidebar_x, BOARD_MARGIN, SIDEBAR_WIDTH, self.board_px)
@@ -167,14 +170,18 @@ class Renderer:
                     f"Games: {num_games}  (press Start)",
                     self.sidebar_x + 20, BOARD_MARGIN + 122, self.font, self.colors["muted"],
                 )
-            self._text(f"Moves: {len(game.move_history)}", self.sidebar_x + 20, BOARD_MARGIN + 148, self.font)
+            self._text(
+                f"Difficulty: {difficulty_label}  d={depth}",
+                self.sidebar_x + 20, BOARD_MARGIN + 148, self.small_font, self.colors["muted"],
+            )
+            self._text(f"Moves: {len(game.move_history)}", self.sidebar_x + 20, BOARD_MARGIN + 172, self.font)
             if wins and tournament_started:
                 w1 = wins.get(ax, 0)
                 w2 = wins.get(ao, 0)
                 draws = wins.get("draw", 0)
                 self._text(
                     f"{ax}: {w1}W  {ao}: {w2}W  D:{draws}",
-                    self.sidebar_x + 20, BOARD_MARGIN + 172, self.small_font, self.colors["muted"],
+                    self.sidebar_x + 20, BOARD_MARGIN + 196, self.small_font, self.colors["muted"],
                 )
         elif human_vs_human:
             self._text(
@@ -190,11 +197,14 @@ class Renderer:
                 self.sidebar_x + 20, BOARD_MARGIN + 84, self.small_font, self.colors["muted"],
             )
             self._text(f"Agent: {agent_key}", self.sidebar_x + 20, BOARD_MARGIN + 106, self.font)
-            self._text(f"Depth: {depth}", self.sidebar_x + 20, BOARD_MARGIN + 134, self.font)
+            self._text(
+                f"Difficulty: {difficulty_label}  d={depth}",
+                self.sidebar_x + 20, BOARD_MARGIN + 134, self.font,
+            )
             self._text(f"Moves: {len(game.move_history)}", self.sidebar_x + 20, BOARD_MARGIN + 162, self.font)
 
         if last_ai_info:
-            y = BOARD_MARGIN + (198 if ai_vs_ai else 190)
+            y = BOARD_MARGIN + (222 if ai_vs_ai else 190)
             self._text("Last AI move", self.sidebar_x + 20, y, self.font)
             self._text(f"Move: {last_ai_info.get('move')}", self.sidebar_x + 20, y + 26, self.small_font)
             self._text(f"Score: {last_ai_info.get('score')}", self.sidebar_x + 20, y + 48, self.small_font)

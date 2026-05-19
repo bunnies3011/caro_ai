@@ -13,7 +13,7 @@ class AgentRegistry:
         cls._agents[key] = agent_cls
 
     @classmethod
-    def create(cls, key: str, piece: str, depth: int = 3, **kwargs: object) -> BaseAgent:
+    def create(cls, key: str, piece: str, depth: int | None = 3, **kwargs: object) -> BaseAgent:
         if key not in cls._agents:
             available = ", ".join(cls.available())
             raise KeyError(f"Unknown agent '{key}'. Available: {available}")
@@ -30,4 +30,3 @@ class AgentRegistry:
 
 AgentRegistry.register("minimax", MinimaxAgent)
 AgentRegistry.register("alphabeta", AlphaBetaAgent)
-

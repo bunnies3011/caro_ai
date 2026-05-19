@@ -10,6 +10,8 @@ def run_benchmark(
     depths: list[int] | None = None,
     board_size: int = 15,
     csv_path: str | None = None,
+    difficulty: str | None = None,
+    time_budget: float | None = None,
 ) -> list[dict[str, object]]:
     agents = agents or ["minimax", "alphabeta"]
     depths = depths or [1, 2, 3]
@@ -18,7 +20,13 @@ def run_benchmark(
     for state in get_test_states(board_size, board_size):
         for depth in depths:
             for agent_key in agents:
-                agent = AgentRegistry.create(agent_key, state.ai_piece, depth)
+                agent = AgentRegistry.create(
+                    agent_key,
+                    state.ai_piece,
+                    depth,
+                    difficulty=difficulty,
+                    time_budget=time_budget,
+                )
                 move_info = agent.get_move(state.board)
                 results.append(
                     {
@@ -37,4 +45,3 @@ def run_benchmark(
         export_csv(results, csv_path)
         print(f"\nCSV exported to {csv_path}")
     return results
-
